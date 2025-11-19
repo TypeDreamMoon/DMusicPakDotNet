@@ -16,7 +16,8 @@ namespace DMusicPakDotNet
         MemoryAlloc = -4,
         IO = -5,
         NotSupported = -6,
-        Corrupted = -7
+        Corrupted = -7,
+        Network = -8              /* Network error (when network support enabled) */
     }
 
     /// <summary>
@@ -70,7 +71,7 @@ namespace DMusicPakDotNet
     {
         public LyricFormat format;
         public IntPtr data;
-        public IntPtr size;
+        public UIntPtr size;
     }
 
     /// <summary>
@@ -81,7 +82,7 @@ namespace DMusicPakDotNet
     {
         public IntPtr source_filename;
         public IntPtr data;
-        public IntPtr size;
+        public UIntPtr size;
     }
 
     /// <summary>
@@ -92,7 +93,7 @@ namespace DMusicPakDotNet
     {
         public CoverFormat format;
         public IntPtr data;
-        public IntPtr size;
+        public UIntPtr size;
         public uint width;
         public uint height;
     }
@@ -101,7 +102,7 @@ namespace DMusicPakDotNet
     /// Streaming callback delegate
     /// </summary>
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    public delegate IntPtr StreamCallback(IntPtr buffer, IntPtr size, IntPtr nmemb, IntPtr userdata);
+    public delegate UIntPtr StreamCallback(IntPtr buffer, UIntPtr size, UIntPtr nmemb, IntPtr userdata);
 
     /// <summary>
     /// Native P/Invoke declarations for DMusicPak library
@@ -123,13 +124,29 @@ namespace DMusicPakDotNet
         public static extern IntPtr dmusicpak_load([MarshalAs(UnmanagedType.LPStr)] string filename);
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
-        public static extern IntPtr dmusicpak_load_memory(IntPtr data, IntPtr size);
+        public static extern IntPtr dmusicpak_load_memory(IntPtr data, UIntPtr size);
+
+#if DMUSICPAK_ENABLE_NETWORK
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+        public static extern IntPtr dmusicpak_load_url([MarshalAs(UnmanagedType.LPStr)] string url, uint timeout_ms);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+        public static extern IntPtr dmusicpak_load_url_stream([MarshalAs(UnmanagedType.LPStr)] string url, uint timeout_ms, UIntPtr chunk_size);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
+        public static extern long dmusicpak_get_audio_chunk_url(
+            [MarshalAs(UnmanagedType.LPStr)] string url,
+            UIntPtr offset,
+            UIntPtr size,
+            IntPtr buffer,
+            uint timeout_ms);
+#endif
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
         public static extern DMusicPakError dmusicpak_save(IntPtr package, [MarshalAs(UnmanagedType.LPStr)] string filename);
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
-        public static extern DMusicPakError dmusicpak_save_memory(IntPtr package, out IntPtr buffer, out IntPtr size);
+        public static extern DMusicPakError dmusicpak_save_memory(IntPtr package, out IntPtr buffer, out UIntPtr size);
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
         public static extern void dmusicpak_free(IntPtr package);
@@ -162,7 +179,7 @@ namespace DMusicPakDotNet
         public static extern DMusicPakError dmusicpak_stream_audio(IntPtr package, StreamCallback callback, IntPtr userdata);
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
-        public static extern long dmusicpak_get_audio_chunk(IntPtr package, IntPtr offset, IntPtr size, IntPtr buffer);
+        public static extern long dmusicpak_get_audio_chunk(IntPtr package, UIntPtr offset, UIntPtr size, IntPtr buffer);
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
         public static extern void dmusicpak_free_metadata(ref DMusicPakMetadataNative metadata);
@@ -308,7 +325,7 @@ namespace DMusicPakDotNet
             try
             {
                 Marshal.Copy(data, 0, dataPtr, data.Length);
-                _handle = DMusicPakNative.dmusicpak_load_memory(dataPtr, new IntPtr(data.Length));
+                _handle = DMusicPakNative.dmusicpak_load_memory(dataPtr, new UIntPtr((uint)data.Length));
                 if (_handle == IntPtr.Zero)
                     throw new DMusicPakException(DMusicPakError.InvalidFormat, "Failed to load package from memory");
             }
@@ -317,6 +334,83 @@ namespace DMusicPakDotNet
                 Marshal.FreeHGlobal(dataPtr);
             }
         }
+
+#if DMUSICPAK_ENABLE_NETWORK
+        /// <summary>
+        /// Load package from URL (HTTP/HTTPS)
+        /// Downloads entire file into memory before parsing
+        /// </summary>
+        /// <param name="url">URL to load from (must be http:// or https://)</param>
+        /// <param name="timeoutMs">Timeout in milliseconds (0 for default: 30000ms)</param>
+        public Package(string url, uint timeoutMs)
+        {
+            if (string.IsNullOrEmpty(url))
+                throw new ArgumentNullException(nameof(url));
+
+            _handle = DMusicPakNative.dmusicpak_load_url(url, timeoutMs);
+            if (_handle == IntPtr.Zero)
+                throw new DMusicPakException(DMusicPakError.Network, $"Failed to load package from URL: {url}");
+        }
+
+        /// <summary>
+        /// Load package from URL with streaming support
+        /// Streams data and parses incrementally (more efficient for large files)
+        /// </summary>
+        /// <param name="url">URL to load from (must be http:// or https://)</param>
+        /// <param name="timeoutMs">Timeout in milliseconds (0 for default: 30000ms)</param>
+        /// <param name="chunkSize">Streaming chunk size in bytes (0 for default: 64KB)</param>
+        public Package(string url, uint timeoutMs, uint chunkSize)
+        {
+            if (string.IsNullOrEmpty(url))
+                throw new ArgumentNullException(nameof(url));
+
+            _handle = DMusicPakNative.dmusicpak_load_url_stream(url, timeoutMs, new UIntPtr(chunkSize));
+            if (_handle == IntPtr.Zero)
+                throw new DMusicPakException(DMusicPakError.Network, $"Failed to load package from URL with streaming: {url}");
+        }
+
+        /// <summary>
+        /// Get audio chunk from URL using HTTP Range request
+        /// Useful for streaming audio without downloading entire file
+        /// </summary>
+        /// <param name="url">URL to load from</param>
+        /// <param name="offset">Byte offset to start reading from</param>
+        /// <param name="size">Number of bytes to read</param>
+        /// <param name="timeoutMs">Timeout in milliseconds (0 for default: 30000ms)</param>
+        /// <returns>Byte array containing the audio chunk</returns>
+        public static byte[] GetAudioChunkFromUrl(string url, uint offset, uint size, uint timeoutMs = 0)
+        {
+            if (string.IsNullOrEmpty(url))
+                throw new ArgumentNullException(nameof(url));
+            if (size == 0)
+                throw new ArgumentException("Size must be greater than 0", nameof(size));
+
+            IntPtr bufferPtr = Marshal.AllocHGlobal((int)size);
+            try
+            {
+                long bytesRead = DMusicPakNative.dmusicpak_get_audio_chunk_url(
+                    url,
+                    new UIntPtr(offset),
+                    new UIntPtr(size),
+                    bufferPtr,
+                    timeoutMs);
+
+                if (bytesRead < 0)
+                    throw new DMusicPakException(DMusicPakError.Network, $"Failed to get audio chunk from URL: {url}");
+
+                if (bytesRead == 0)
+                    return Array.Empty<byte>();
+
+                byte[] buffer = new byte[bytesRead];
+                Marshal.Copy(bufferPtr, buffer, 0, (int)bytesRead);
+                return buffer;
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(bufferPtr);
+            }
+        }
+#endif
 
         private Package(IntPtr handle)
         {
@@ -344,15 +438,15 @@ namespace DMusicPakDotNet
         {
             CheckDisposed();
 
-            var result = DMusicPakNative.dmusicpak_save_memory(_handle, out IntPtr buffer, out IntPtr size);
+            var result = DMusicPakNative.dmusicpak_save_memory(_handle, out IntPtr buffer, out UIntPtr size);
             if (result != DMusicPakError.OK)
                 throw new DMusicPakException(result, "Failed to save package to memory");
 
             try
             {
-                int length = size.ToInt32();
+                uint length = size.ToUInt32();
                 byte[] data = new byte[length];
-                Marshal.Copy(buffer, data, 0, length);
+                Marshal.Copy(buffer, data, 0, (int)length);
                 return data;
             }
             finally
@@ -456,7 +550,7 @@ namespace DMusicPakDotNet
             if (lyrics == null)
                 throw new ArgumentNullException(nameof(lyrics));
 
-            DMusicPakLyricsNative native = new DMusicPakLyricsNative();
+                DMusicPakLyricsNative native = new DMusicPakLyricsNative();
             IntPtr dataPtr = IntPtr.Zero;
 
             try
@@ -467,7 +561,7 @@ namespace DMusicPakDotNet
                     dataPtr = Marshal.AllocHGlobal(lyrics.Data.Length);
                     Marshal.Copy(lyrics.Data, 0, dataPtr, lyrics.Data.Length);
                     native.data = dataPtr;
-                    native.size = new IntPtr(lyrics.Data.Length);
+                    native.size = new UIntPtr((uint)lyrics.Data.Length);
                 }
 
                 var result = DMusicPakNative.dmusicpak_set_lyrics(_handle, ref native);
@@ -496,11 +590,11 @@ namespace DMusicPakDotNet
             {
                 Lyrics lyrics = new Lyrics { Format = native.format };
 
-                int size = native.size.ToInt32();
+                uint size = native.size.ToUInt32();
                 if (size > 0 && native.data != IntPtr.Zero)
                 {
                     lyrics.Data = new byte[size];
-                    Marshal.Copy(native.data, lyrics.Data, 0, size);
+                    Marshal.Copy(native.data, lyrics.Data, 0, (int)size);
                 }
 
                 return lyrics;
@@ -534,7 +628,7 @@ namespace DMusicPakDotNet
                     dataPtr = Marshal.AllocHGlobal(audio.Data.Length);
                     Marshal.Copy(audio.Data, 0, dataPtr, audio.Data.Length);
                     native.data = dataPtr;
-                    native.size = new IntPtr(audio.Data.Length);
+                    native.size = new UIntPtr((uint)audio.Data.Length);
                 }
 
                 var result = DMusicPakNative.dmusicpak_set_audio(_handle, ref native);
@@ -566,11 +660,11 @@ namespace DMusicPakDotNet
                     SourceFilename = Marshal.PtrToStringAnsi(native.source_filename) ?? string.Empty
                 };
 
-                int size = native.size.ToInt32();
+                uint size = native.size.ToUInt32();
                 if (size > 0 && native.data != IntPtr.Zero)
                 {
                     audio.Data = new byte[size];
-                    Marshal.Copy(native.data, audio.Data, 0, size);
+                    Marshal.Copy(native.data, audio.Data, 0, (int)size);
                 }
 
                 return audio;
@@ -604,7 +698,7 @@ namespace DMusicPakDotNet
                     dataPtr = Marshal.AllocHGlobal(cover.Data.Length);
                     Marshal.Copy(cover.Data, 0, dataPtr, cover.Data.Length);
                     native.data = dataPtr;
-                    native.size = new IntPtr(cover.Data.Length);
+                    native.size = new UIntPtr((uint)cover.Data.Length);
                 }
 
                 var result = DMusicPakNative.dmusicpak_set_cover(_handle, ref native);
@@ -638,11 +732,11 @@ namespace DMusicPakDotNet
                     Height = native.height
                 };
 
-                int size = native.size.ToInt32();
+                uint size = native.size.ToUInt32();
                 if (size > 0 && native.data != IntPtr.Zero)
                 {
                     cover.Data = new byte[size];
-                    Marshal.Copy(native.data, cover.Data, 0, size);
+                    Marshal.Copy(native.data, cover.Data, 0, (int)size);
                 }
 
                 return cover;
@@ -656,7 +750,7 @@ namespace DMusicPakDotNet
         /// <summary>
         /// Get audio chunk for streaming
         /// </summary>
-        public int GetAudioChunk(long offset, byte[] buffer)
+        public int GetAudioChunk(uint offset, byte[] buffer)
         {
             CheckDisposed();
             if (buffer == null || buffer.Length == 0)
@@ -667,8 +761,8 @@ namespace DMusicPakDotNet
             {
                 long bytesRead = DMusicPakNative.dmusicpak_get_audio_chunk(
                     _handle,
-                    new IntPtr(offset),
-                    new IntPtr(buffer.Length),
+                    new UIntPtr(offset),
+                    new UIntPtr((uint)buffer.Length),
                     bufferPtr);
 
                 if (bytesRead < 0)
