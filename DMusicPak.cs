@@ -117,6 +117,9 @@ namespace DMusicPakDotNet
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr dmusicpak_error_string(DMusicPakError error);
 
+        // NOTE: If you get "unable to find entry point" error, the DLL may export mangled C++ names.
+        // Check actual exports using: dumpbin /exports dmusicpak.dll
+        // Then update EntryPoint with the actual exported name.
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr dmusicpak_create();
 
@@ -147,6 +150,9 @@ namespace DMusicPakDotNet
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
         public static extern DMusicPakError dmusicpak_save_memory(IntPtr package, out IntPtr buffer, out UIntPtr size);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void dmusicpak_free_memory(IntPtr buffer);
 
         [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
         public static extern void dmusicpak_free(IntPtr package);
@@ -451,8 +457,11 @@ namespace DMusicPakDotNet
             }
             finally
             {
-                // Free the buffer allocated by the native library
-                Marshal.FreeHGlobal(buffer);
+                // Free the buffer allocated by the native library (uses malloc/free)
+                if (buffer != IntPtr.Zero)
+                {
+                    DMusicPakNative.dmusicpak_free_memory(buffer);
+                }
             }
         }
 

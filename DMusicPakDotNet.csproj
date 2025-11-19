@@ -7,9 +7,10 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <Content Include="assets\*.dll">
+        <None Include="assets\*.dll">
             <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-        </Content>
+            <Link>%(Filename)%(Extension)</Link>
+        </None>
     </ItemGroup>
 
 </Project>
