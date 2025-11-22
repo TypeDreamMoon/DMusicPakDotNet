@@ -46,6 +46,24 @@ namespace DMusicPakDotNet
     }
 
     /// <summary>
+    /// Audio file format types
+    /// </summary>
+    public enum AudioFormat
+    {
+        None = 0,
+        MP3 = 1,        /* MPEG Audio Layer III */
+        FLAC = 2,       /* Free Lossless Audio Codec */
+        WAV = 3,        /* Waveform Audio File Format */
+        OGG = 4,        /* Ogg Vorbis */
+        AAC = 5,        /* Advanced Audio Coding */
+        M4A = 6,        /* MPEG-4 Audio */
+        OPUS = 7,       /* Opus audio codec */
+        WMA = 8,        /* Windows Media Audio */
+        APE = 9,        /* Monkey's Audio */
+        DSD = 10        /* Direct Stream Digital */
+    }
+
+    /// <summary>
     /// Music metadata
     /// </summary>
     [StructLayout(LayoutKind.Sequential)]
@@ -80,7 +98,8 @@ namespace DMusicPakDotNet
     [StructLayout(LayoutKind.Sequential)]
     internal struct DMusicPakAudioNative
     {
-        public IntPtr source_filename;
+        public AudioFormat format;     /* Audio file format */
+        public IntPtr source_filename; /* Original filename */
         public IntPtr data;
         public UIntPtr size;
     }
@@ -111,33 +130,40 @@ namespace DMusicPakDotNet
     {
         private const string DllName = "dmusicpak";
 
-        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
-        public static extern IntPtr dmusicpak_version();
-
-        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
-        public static extern IntPtr dmusicpak_error_string(DMusicPakError error);
-
-        // NOTE: If you get "unable to find entry point" error, the DLL may export mangled C++ names.
-        // Check actual exports using: dumpbin /exports dmusicpak.dll
+        // NOTE: The new API uses C++ namespace (dmusicpak::), so function names may be mangled.
+        // If you get "unable to find entry point" error, check actual exports using:
+        //   dumpbin /exports dmusicpak.dll
+        //   or
+        //   objdump -T dmusicpak.dll (on Linux)
         // Then update EntryPoint with the actual exported name.
-        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
-        public static extern IntPtr dmusicpak_create();
+        // 
+        // If the DLL uses extern "C" linkage, function names may still be "dmusicpak_*" format.
+        // In that case, remove the EntryPoint parameter and use the function name directly.
 
-        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-        public static extern IntPtr dmusicpak_load([MarshalAs(UnmanagedType.LPStr)] string filename);
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, EntryPoint = "dmusicpak_version")]
+        public static extern IntPtr version();
 
-        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
-        public static extern IntPtr dmusicpak_load_memory(IntPtr data, UIntPtr size);
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, EntryPoint = "dmusicpak_error_string")]
+        public static extern IntPtr error_string(DMusicPakError error);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, EntryPoint = "dmusicpak_create")]
+        public static extern IntPtr create();
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi, EntryPoint = "dmusicpak_load")]
+        public static extern IntPtr load([MarshalAs(UnmanagedType.LPStr)] string filename);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, EntryPoint = "dmusicpak_load_memory")]
+        public static extern IntPtr load_memory(IntPtr data, UIntPtr size);
 
 #if DMUSICPAK_ENABLE_NETWORK
-        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-        public static extern IntPtr dmusicpak_load_url([MarshalAs(UnmanagedType.LPStr)] string url, uint timeout_ms);
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi, EntryPoint = "dmusicpak_load_url")]
+        public static extern IntPtr load_url([MarshalAs(UnmanagedType.LPStr)] string url, uint timeout_ms);
 
-        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-        public static extern IntPtr dmusicpak_load_url_stream([MarshalAs(UnmanagedType.LPStr)] string url, uint timeout_ms, UIntPtr chunk_size);
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi, EntryPoint = "dmusicpak_load_url_stream")]
+        public static extern IntPtr load_url_stream([MarshalAs(UnmanagedType.LPStr)] string url, uint timeout_ms, UIntPtr chunk_size);
 
-        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-        public static extern long dmusicpak_get_audio_chunk_url(
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi, EntryPoint = "dmusicpak_get_audio_chunk_url")]
+        public static extern long get_audio_chunk_url(
             [MarshalAs(UnmanagedType.LPStr)] string url,
             UIntPtr offset,
             UIntPtr size,
@@ -145,59 +171,61 @@ namespace DMusicPakDotNet
             uint timeout_ms);
 #endif
 
-        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-        public static extern DMusicPakError dmusicpak_save(IntPtr package, [MarshalAs(UnmanagedType.LPStr)] string filename);
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Ansi, EntryPoint = "dmusicpak_save")]
+        public static extern DMusicPakError save(IntPtr package, [MarshalAs(UnmanagedType.LPStr)] string filename);
 
-        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
-        public static extern DMusicPakError dmusicpak_save_memory(IntPtr package, out IntPtr buffer, out UIntPtr size);
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, EntryPoint = "dmusicpak_save_memory")]
+        public static extern DMusicPakError save_memory(IntPtr package, out IntPtr buffer, out UIntPtr size);
 
-        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
-        public static extern void dmusicpak_free_memory(IntPtr buffer);
+        // NOTE: If the new API doesn't export this function, you may need to use standard C free() or
+        // check the actual DLL exports to find the correct function name
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, EntryPoint = "dmusicpak_free_memory")]
+        public static extern void free_memory(IntPtr buffer);
 
-        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
-        public static extern void dmusicpak_free(IntPtr package);
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, EntryPoint = "dmusicpak_free")]
+        public static extern void free(IntPtr package);
 
-        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
-        public static extern DMusicPakError dmusicpak_set_metadata(IntPtr package, ref DMusicPakMetadataNative metadata);
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, EntryPoint = "dmusicpak_set_metadata")]
+        public static extern DMusicPakError set_metadata(IntPtr package, ref DMusicPakMetadataNative metadata);
 
-        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
-        public static extern DMusicPakError dmusicpak_get_metadata(IntPtr package, out DMusicPakMetadataNative metadata);
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, EntryPoint = "dmusicpak_get_metadata")]
+        public static extern DMusicPakError get_metadata(IntPtr package, out DMusicPakMetadataNative metadata);
 
-        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
-        public static extern DMusicPakError dmusicpak_set_lyrics(IntPtr package, ref DMusicPakLyricsNative lyrics);
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, EntryPoint = "dmusicpak_set_lyrics")]
+        public static extern DMusicPakError set_lyrics(IntPtr package, ref DMusicPakLyricsNative lyrics);
 
-        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
-        public static extern DMusicPakError dmusicpak_get_lyrics(IntPtr package, out DMusicPakLyricsNative lyrics);
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, EntryPoint = "dmusicpak_get_lyrics")]
+        public static extern DMusicPakError get_lyrics(IntPtr package, out DMusicPakLyricsNative lyrics);
 
-        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
-        public static extern DMusicPakError dmusicpak_set_audio(IntPtr package, ref DMusicPakAudioNative audio);
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, EntryPoint = "dmusicpak_set_audio")]
+        public static extern DMusicPakError set_audio(IntPtr package, ref DMusicPakAudioNative audio);
 
-        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
-        public static extern DMusicPakError dmusicpak_get_audio(IntPtr package, out DMusicPakAudioNative audio);
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, EntryPoint = "dmusicpak_get_audio")]
+        public static extern DMusicPakError get_audio(IntPtr package, out DMusicPakAudioNative audio);
 
-        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
-        public static extern DMusicPakError dmusicpak_set_cover(IntPtr package, ref DMusicPakCoverNative cover);
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, EntryPoint = "dmusicpak_set_cover")]
+        public static extern DMusicPakError set_cover(IntPtr package, ref DMusicPakCoverNative cover);
 
-        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
-        public static extern DMusicPakError dmusicpak_get_cover(IntPtr package, out DMusicPakCoverNative cover);
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, EntryPoint = "dmusicpak_get_cover")]
+        public static extern DMusicPakError get_cover(IntPtr package, out DMusicPakCoverNative cover);
 
-        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
-        public static extern DMusicPakError dmusicpak_stream_audio(IntPtr package, StreamCallback callback, IntPtr userdata);
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, EntryPoint = "dmusicpak_stream_audio")]
+        public static extern DMusicPakError stream_audio(IntPtr package, StreamCallback callback, IntPtr userdata);
 
-        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
-        public static extern long dmusicpak_get_audio_chunk(IntPtr package, UIntPtr offset, UIntPtr size, IntPtr buffer);
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, EntryPoint = "dmusicpak_get_audio_chunk")]
+        public static extern long get_audio_chunk(IntPtr package, UIntPtr offset, UIntPtr size, IntPtr buffer);
 
-        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
-        public static extern void dmusicpak_free_metadata(ref DMusicPakMetadataNative metadata);
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, EntryPoint = "dmusicpak_free_metadata")]
+        public static extern void free_metadata(ref DMusicPakMetadataNative metadata);
 
-        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
-        public static extern void dmusicpak_free_lyrics(ref DMusicPakLyricsNative lyrics);
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, EntryPoint = "dmusicpak_free_lyrics")]
+        public static extern void free_lyrics(ref DMusicPakLyricsNative lyrics);
 
-        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
-        public static extern void dmusicpak_free_audio(ref DMusicPakAudioNative audio);
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, EntryPoint = "dmusicpak_free_audio")]
+        public static extern void free_audio(ref DMusicPakAudioNative audio);
 
-        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
-        public static extern void dmusicpak_free_cover(ref DMusicPakCoverNative cover);
+        [DllImport(DllName, CallingConvention = CallingConvention.Cdecl, EntryPoint = "dmusicpak_free_cover")]
+        public static extern void free_cover(ref DMusicPakCoverNative cover);
     }
 
     /// <summary>
@@ -235,6 +263,7 @@ namespace DMusicPakDotNet
     /// </summary>
     public class Audio
     {
+        public AudioFormat Format { get; set; }
         public string SourceFilename { get; set; }
         public byte[] Data { get; set; }
     }
@@ -271,7 +300,7 @@ namespace DMusicPakDotNet
 
         private static string GetErrorMessage(DMusicPakError error)
         {
-            IntPtr ptr = DMusicPakNative.dmusicpak_error_string(error);
+            IntPtr ptr = DMusicPakNative.error_string(error);
             return Marshal.PtrToStringAnsi(ptr) ?? "Unknown error";
         }
     }
@@ -291,7 +320,7 @@ namespace DMusicPakDotNet
         {
             get
             {
-                IntPtr ptr = DMusicPakNative.dmusicpak_version();
+                IntPtr ptr = DMusicPakNative.version();
                 return Marshal.PtrToStringAnsi(ptr) ?? "Unknown";
             }
         }
@@ -301,7 +330,7 @@ namespace DMusicPakDotNet
         /// </summary>
         public Package()
         {
-            _handle = DMusicPakNative.dmusicpak_create();
+            _handle = DMusicPakNative.create();
             if (_handle == IntPtr.Zero)
                 throw new DMusicPakException(DMusicPakError.MemoryAlloc, "Failed to create package");
         }
@@ -314,7 +343,7 @@ namespace DMusicPakDotNet
             if (string.IsNullOrEmpty(filename))
                 throw new ArgumentNullException(nameof(filename));
 
-            _handle = DMusicPakNative.dmusicpak_load(filename);
+            _handle = DMusicPakNative.load(filename);
             if (_handle == IntPtr.Zero)
                 throw new DMusicPakException(DMusicPakError.FileNotFound, $"Failed to load package from {filename}");
         }
@@ -331,7 +360,7 @@ namespace DMusicPakDotNet
             try
             {
                 Marshal.Copy(data, 0, dataPtr, data.Length);
-                _handle = DMusicPakNative.dmusicpak_load_memory(dataPtr, new UIntPtr((uint)data.Length));
+                _handle = DMusicPakNative.load_memory(dataPtr, new UIntPtr((uint)data.Length));
                 if (_handle == IntPtr.Zero)
                     throw new DMusicPakException(DMusicPakError.InvalidFormat, "Failed to load package from memory");
             }
@@ -353,7 +382,7 @@ namespace DMusicPakDotNet
             if (string.IsNullOrEmpty(url))
                 throw new ArgumentNullException(nameof(url));
 
-            _handle = DMusicPakNative.dmusicpak_load_url(url, timeoutMs);
+            _handle = DMusicPakNative.load_url(url, timeoutMs);
             if (_handle == IntPtr.Zero)
                 throw new DMusicPakException(DMusicPakError.Network, $"Failed to load package from URL: {url}");
         }
@@ -370,7 +399,7 @@ namespace DMusicPakDotNet
             if (string.IsNullOrEmpty(url))
                 throw new ArgumentNullException(nameof(url));
 
-            _handle = DMusicPakNative.dmusicpak_load_url_stream(url, timeoutMs, new UIntPtr(chunkSize));
+            _handle = DMusicPakNative.load_url_stream(url, timeoutMs, new UIntPtr(chunkSize));
             if (_handle == IntPtr.Zero)
                 throw new DMusicPakException(DMusicPakError.Network, $"Failed to load package from URL with streaming: {url}");
         }
@@ -394,7 +423,7 @@ namespace DMusicPakDotNet
             IntPtr bufferPtr = Marshal.AllocHGlobal((int)size);
             try
             {
-                long bytesRead = DMusicPakNative.dmusicpak_get_audio_chunk_url(
+                long bytesRead = DMusicPakNative.get_audio_chunk_url(
                     url,
                     new UIntPtr(offset),
                     new UIntPtr(size),
@@ -432,7 +461,7 @@ namespace DMusicPakDotNet
             if (string.IsNullOrEmpty(filename))
                 throw new ArgumentNullException(nameof(filename));
 
-            var result = DMusicPakNative.dmusicpak_save(_handle, filename);
+            var result = DMusicPakNative.save(_handle, filename);
             if (result != DMusicPakError.OK)
                 throw new DMusicPakException(result, $"Failed to save package to {filename}");
         }
@@ -444,7 +473,7 @@ namespace DMusicPakDotNet
         {
             CheckDisposed();
 
-            var result = DMusicPakNative.dmusicpak_save_memory(_handle, out IntPtr buffer, out UIntPtr size);
+            var result = DMusicPakNative.save_memory(_handle, out IntPtr buffer, out UIntPtr size);
             if (result != DMusicPakError.OK)
                 throw new DMusicPakException(result, "Failed to save package to memory");
 
@@ -460,7 +489,7 @@ namespace DMusicPakDotNet
                 // Free the buffer allocated by the native library (uses malloc/free)
                 if (buffer != IntPtr.Zero)
                 {
-                    DMusicPakNative.dmusicpak_free_memory(buffer);
+                    DMusicPakNative.free_memory(buffer);
                 }
             }
         }
@@ -502,7 +531,7 @@ namespace DMusicPakDotNet
                 native.sample_rate = metadata.SampleRate;
                 native.channels = metadata.Channels;
 
-                var result = DMusicPakNative.dmusicpak_set_metadata(_handle, ref native);
+                var result = DMusicPakNative.set_metadata(_handle, ref native);
                 if (result != DMusicPakError.OK)
                     throw new DMusicPakException(result, "Failed to set metadata");
             }
@@ -524,7 +553,7 @@ namespace DMusicPakDotNet
         {
             CheckDisposed();
 
-            var result = DMusicPakNative.dmusicpak_get_metadata(_handle, out DMusicPakMetadataNative native);
+            var result = DMusicPakNative.get_metadata(_handle, out DMusicPakMetadataNative native);
             if (result != DMusicPakError.OK)
                 throw new DMusicPakException(result, "Failed to get metadata");
 
@@ -546,7 +575,7 @@ namespace DMusicPakDotNet
             }
             finally
             {
-                DMusicPakNative.dmusicpak_free_metadata(ref native);
+                DMusicPakNative.free_metadata(ref native);
             }
         }
 
@@ -573,7 +602,7 @@ namespace DMusicPakDotNet
                     native.size = new UIntPtr((uint)lyrics.Data.Length);
                 }
 
-                var result = DMusicPakNative.dmusicpak_set_lyrics(_handle, ref native);
+                var result = DMusicPakNative.set_lyrics(_handle, ref native);
                 if (result != DMusicPakError.OK)
                     throw new DMusicPakException(result, "Failed to set lyrics");
             }
@@ -591,7 +620,7 @@ namespace DMusicPakDotNet
         {
             CheckDisposed();
 
-            var result = DMusicPakNative.dmusicpak_get_lyrics(_handle, out DMusicPakLyricsNative native);
+            var result = DMusicPakNative.get_lyrics(_handle, out DMusicPakLyricsNative native);
             if (result != DMusicPakError.OK)
                 throw new DMusicPakException(result, "Failed to get lyrics");
 
@@ -610,7 +639,7 @@ namespace DMusicPakDotNet
             }
             finally
             {
-                DMusicPakNative.dmusicpak_free_lyrics(ref native);
+                DMusicPakNative.free_lyrics(ref native);
             }
         }
 
@@ -629,6 +658,7 @@ namespace DMusicPakDotNet
 
             try
             {
+                native.format = audio.Format;
                 if (!string.IsNullOrEmpty(audio.SourceFilename))
                     filenamePtr = native.source_filename = Marshal.StringToHGlobalAnsi(audio.SourceFilename);
 
@@ -640,7 +670,7 @@ namespace DMusicPakDotNet
                     native.size = new UIntPtr((uint)audio.Data.Length);
                 }
 
-                var result = DMusicPakNative.dmusicpak_set_audio(_handle, ref native);
+                var result = DMusicPakNative.set_audio(_handle, ref native);
                 if (result != DMusicPakError.OK)
                     throw new DMusicPakException(result, "Failed to set audio");
             }
@@ -658,7 +688,7 @@ namespace DMusicPakDotNet
         {
             CheckDisposed();
 
-            var result = DMusicPakNative.dmusicpak_get_audio(_handle, out DMusicPakAudioNative native);
+            var result = DMusicPakNative.get_audio(_handle, out DMusicPakAudioNative native);
             if (result != DMusicPakError.OK)
                 throw new DMusicPakException(result, "Failed to get audio");
 
@@ -666,6 +696,7 @@ namespace DMusicPakDotNet
             {
                 Audio audio = new Audio
                 {
+                    Format = native.format,
                     SourceFilename = Marshal.PtrToStringAnsi(native.source_filename) ?? string.Empty
                 };
 
@@ -680,7 +711,7 @@ namespace DMusicPakDotNet
             }
             finally
             {
-                DMusicPakNative.dmusicpak_free_audio(ref native);
+                DMusicPakNative.free_audio(ref native);
             }
         }
 
@@ -710,7 +741,7 @@ namespace DMusicPakDotNet
                     native.size = new UIntPtr((uint)cover.Data.Length);
                 }
 
-                var result = DMusicPakNative.dmusicpak_set_cover(_handle, ref native);
+                var result = DMusicPakNative.set_cover(_handle, ref native);
                 if (result != DMusicPakError.OK)
                     throw new DMusicPakException(result, "Failed to set cover");
             }
@@ -728,7 +759,7 @@ namespace DMusicPakDotNet
         {
             CheckDisposed();
 
-            var result = DMusicPakNative.dmusicpak_get_cover(_handle, out DMusicPakCoverNative native);
+            var result = DMusicPakNative.get_cover(_handle, out DMusicPakCoverNative native);
             if (result != DMusicPakError.OK)
                 throw new DMusicPakException(result, "Failed to get cover");
 
@@ -752,7 +783,7 @@ namespace DMusicPakDotNet
             }
             finally
             {
-                DMusicPakNative.dmusicpak_free_cover(ref native);
+                DMusicPakNative.free_cover(ref native);
             }
         }
 
@@ -768,7 +799,7 @@ namespace DMusicPakDotNet
             IntPtr bufferPtr = Marshal.AllocHGlobal(buffer.Length);
             try
             {
-                long bytesRead = DMusicPakNative.dmusicpak_get_audio_chunk(
+                long bytesRead = DMusicPakNative.get_audio_chunk(
                     _handle,
                     new UIntPtr(offset),
                     new UIntPtr((uint)buffer.Length),
@@ -809,7 +840,7 @@ namespace DMusicPakDotNet
             {
                 if (_handle != IntPtr.Zero)
                 {
-                    DMusicPakNative.dmusicpak_free(_handle);
+                    DMusicPakNative.free(_handle);
                     _handle = IntPtr.Zero;
                 }
 
